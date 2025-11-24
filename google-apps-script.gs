@@ -74,32 +74,69 @@ function doPost(e) {
     const output = ContentService.createTextOutput();
     output.setMimeType(ContentService.MimeType.JSON);
     
-    let postData;
     let action;
     let assignment;
+    let postData = {};
     
-    // Try to parse POST data - handle both JSON and form data
-    try {
-      if (e.postData && e.postData.contents) {
-        // Try JSON first
+    // Google Apps Script automatically parses URL-encoded form data into e.parameter
+    // Check e.parameter first (most reliable for URL-encoded data)
+    if (e.parameter) {
+      action = e.parameter.action;
+      
+      if (action === 'saveAssignment' && e.parameter.assignment) {
         try {
-          postData = JSON.parse(e.postData.contents);
-          action = postData.action;
-          assignment = postData.assignment;
-        } catch (jsonError) {
-          // If JSON fails, try form data
-          const formDataString = e.postData.contents;
-          if (formDataString.includes('action=saveAssignment')) {
-            action = 'saveAssignment';
-            // Parse assignment from form data
+          assignment = JSON.parse(e.parameter.assignment);
+        } catch (parseError) {
+          return output.setContent(JSON.stringify({
+            success: false,
+            error: 'Failed to parse assignment JSON: ' + parseError.toString()
+          }));
+        }
+      }
+      
+      if (action === 'deleteAssignment') {
+        postData.spot = e.parameter.spot || '';
+        postData.shot = e.parameter.shot || '';
+        postData.name = e.parameter.name || '';
+      }
+    }
+    
+    // Fallback: try parsing from postData.contents (for JSON or other formats)
+    if (!action && e.postData && e.postData.contents) {
+      try {
+        // Try JSON first
+        const jsonData = JSON.parse(e.postData.contents);
+        action = jsonData.action;
+        assignment = jsonData.assignment;
+        if (action === 'deleteAssignment') {
+          postData.spot = jsonData.spot || '';
+          postData.shot = jsonData.shot || '';
+          postData.name = jsonData.name || '';
+        }
+      } catch (jsonError) {
+        // If JSON fails, try parsing URL-encoded string
+        const formDataString = e.postData.contents;
+        if (formDataString.includes('action=')) {
+          const actionMatch = formDataString.match(/action=([^&]*)/);
+          if (actionMatch) {
+            action = decodeURIComponent(actionMatch[1]);
+          }
+          
+          if (action === 'saveAssignment') {
             const assignmentMatch = formDataString.match(/assignment=([^&]*)/);
             if (assignmentMatch) {
-              assignment = JSON.parse(decodeURIComponent(assignmentMatch[1]));
+              try {
+                assignment = JSON.parse(decodeURIComponent(assignmentMatch[1]));
+              } catch (parseError) {
+                return output.setContent(JSON.stringify({
+                  success: false,
+                  error: 'Failed to parse assignment: ' + parseError.toString()
+                }));
+              }
             }
-          } else if (formDataString.includes('action=deleteAssignment')) {
-            action = 'deleteAssignment';
-            // Extract spot, shot, and name from FormData
-            postData = {};
+          }
+          
+          if (action === 'deleteAssignment') {
             const spotMatch = formDataString.match(/spot=([^&]*)/);
             const shotMatch = formDataString.match(/shot=([^&]*)/);
             const nameMatch = formDataString.match(/name=([^&]*)/);
@@ -109,28 +146,10 @@ function doPost(e) {
             if (nameMatch) postData.name = decodeURIComponent(nameMatch[1]);
           }
         }
-      } else if (e.parameter) {
-        // Handle URL parameters as fallback
-        action = e.parameter.action;
-        if (e.parameter.assignment) {
-          assignment = JSON.parse(e.parameter.assignment);
-        }
-        // Also get delete parameters from URL params
-        if (action === 'deleteAssignment') {
-          postData = {
-            spot: e.parameter.spot,
-            shot: e.parameter.shot,
-            name: e.parameter.name
-          };
-        }
       }
-    } catch (parseError) {
-      return output.setContent(JSON.stringify({
-        success: false,
-        error: 'Failed to parse request data: ' + parseError.toString()
-      }));
     }
     
+    // Process saveAssignment
     if (action === 'saveAssignment') {
       if (!assignment) {
         return output.setContent(JSON.stringify({
@@ -142,10 +161,11 @@ function doPost(e) {
       return output.setContent(JSON.stringify(result));
     }
     
+    // Process deleteAssignment
     if (action === 'deleteAssignment') {
-      const spot = postData?.spot || e.parameter?.spot;
-      const shot = postData?.shot || e.parameter?.shot;
-      const name = postData?.name || e.parameter?.name;
+      const spot = postData.spot || '';
+      const shot = postData.shot || '';
+      const name = postData.name || '';
       
       if (!spot || !shot || !name) {
         return output.setContent(JSON.stringify({
@@ -375,32 +395,76 @@ function deleteAssignment(sheet, spot, shot, name) {
       return { success: false, error: 'No assignments found' };
     }
     
-    // Normalize search values
+    // Normalize search values - be very strict about matching
     const spotFilter = String(spot || '').trim().toLowerCase();
     const shotFilter = parseFloat(shot) || 0;
     const nameFilter = String(name || '').trim().toLowerCase();
     
-    // Read all rows
-    const dataRange = assignmentsSheet.getRange(2, 1, lastRow - 1, 3);
+    // Validate inputs
+    if (!spotFilter || shotFilter <= 0 || !nameFilter) {
+      return { 
+        success: false, 
+        error: 'Invalid parameters: spot=' + spotFilter + ', shot=' + shotFilter + ', name=' + nameFilter 
+      };
+    }
+    
+    // Read all rows (including all columns to see full data)
+    const dataRange = assignmentsSheet.getRange(2, 1, lastRow - 1, 7);
     const rows = dataRange.getValues();
     
-    // Find and delete matching row
-    for (let i = 0; i < rows.length; i++) {
+    // Find and delete matching row - iterate backwards to avoid index shifting issues
+    // But actually, we'll find the row first, then delete it
+    let foundRowIndex = -1;
+    
+    for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i];
       const rowSpot = String(row[0] || '').trim().toLowerCase();
       const rowShot = parseFloat(row[1]) || 0;
       const rowName = String(row[2] || '').trim().toLowerCase();
       
+      // Skip empty rows
+      if (!rowSpot || !rowShot || !rowName) continue;
+      
+      // Skip header row
+      if (rowSpot === 'spot key' || rowSpot === 'spot') continue;
+      
+      // Match: spot must match exactly (case-insensitive), shot must match exactly, name must match exactly (case-insensitive)
       if (rowSpot === spotFilter && 
           rowShot === shotFilter && 
           rowName === nameFilter) {
-        // Delete row (row 2 + index i)
-        assignmentsSheet.deleteRow(2 + i);
-        return { success: true, message: 'Assignment deleted successfully' };
+        foundRowIndex = i;
+        break; // Found it, stop searching
       }
     }
     
-    return { success: false, error: 'Assignment not found' };
+    if (foundRowIndex >= 0) {
+      // Delete row (row 2 + index foundRowIndex)
+      // Note: deleteRow uses 1-based indexing, and we're starting from row 2
+      const rowToDelete = 2 + foundRowIndex;
+      assignmentsSheet.deleteRow(rowToDelete);
+      return { 
+        success: true, 
+        message: 'Assignment deleted successfully',
+        deletedRow: rowToDelete,
+        matched: {
+          spot: spotFilter,
+          shot: shotFilter,
+          name: nameFilter
+        }
+      };
+    }
+    
+    // If not found, return detailed error
+    return { 
+      success: false, 
+      error: 'Assignment not found. Searched for: spot=' + spotFilter + ', shot=' + shotFilter + ', name=' + nameFilter,
+      searched: {
+        spot: spotFilter,
+        shot: shotFilter,
+        name: nameFilter
+      },
+      totalRows: rows.length
+    };
     
   } catch (error) {
     return { success: false, error: error.toString() };

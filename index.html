@@ -1709,7 +1709,8 @@
         spotThumbnails.hidden = true;
         shotsGrid.hidden = false;
         backButton.hidden = false;
-        if (printButton) printButton.hidden = false;
+        // Print button hidden for now
+        // if (printButton) printButton.hidden = false;
         if (talentButton) talentButton.hidden = false;
         
         // Show loading indicator
@@ -1859,15 +1860,18 @@
                 }
                 
                 if (!exists && assignment.name) {
-                  addProfileToShot(profileArea, {
-                    name: assignment.name,
+                  // Store the exact name as it appears in the sheet for accurate deletion matching
+                  const playerData = {
+                    name: String(assignment.name).trim(), // Store exact name from sheet
                     type: assignment.type || 'player',
                     image: assignment.image || '',
                     team: assignment.team || '',
                     country: assignment.country || ''
-                  }, false); // Don't save - already in sheet
+                  };
                   
-                  console.log(`✅ Added: ${assignment.name} to shot ${shotNumber}`);
+                  addProfileToShot(profileArea, playerData, false); // Don't save - already in sheet
+                  
+                  console.log(`✅ Added: "${playerData.name}" to shot ${shotNumber} (from sheet)`);
                 }
               });
               
@@ -1937,7 +1941,8 @@
         
         shotsGrid.hidden = true;
         backButton.hidden = true;
-        if (printButton) printButton.hidden = true;
+        // Print button hidden for now
+        // if (printButton) printButton.hidden = true;
         spotThumbnails.hidden = false;
         if (talentButton) talentButton.hidden = true;
         if (talentTracker) talentTracker.hidden = true;
@@ -1969,7 +1974,8 @@
         // Show shots grid again (not thumbnails)
         if (shotsGrid) shotsGrid.hidden = false;
         if (backButton) backButton.hidden = false;
-        if (printButton) printButton.hidden = false;
+        // Print button hidden for now
+        // if (printButton) printButton.hidden = false;
       }
 
       function changeShot(direction) {
@@ -2343,14 +2349,18 @@
             country: String(playerData.country || '').trim()
           };
 
-          const formData = new FormData();
-          formData.append('action', 'saveAssignment');
-          formData.append('assignment', JSON.stringify(assignment));
+          // Use URLSearchParams instead of FormData for better compatibility
+          const params = new URLSearchParams();
+          params.append('action', 'saveAssignment');
+          params.append('assignment', JSON.stringify(assignment));
 
           const response = await fetch(APPS_SCRIPT_URL, {
             method: 'POST',
             mode: 'cors',
-            body: formData
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: params.toString()
           });
 
           const data = await response.json();
@@ -2375,16 +2385,20 @@
         }
 
         try {
-          const formData = new FormData();
-          formData.append('action', 'deleteAssignment');
-          formData.append('spot', String(spot).trim().toLowerCase());
-          formData.append('shot', String(shotNumber));
-          formData.append('name', String(playerName).trim());
+          // Use URLSearchParams instead of FormData for better compatibility
+          const params = new URLSearchParams();
+          params.append('action', 'deleteAssignment');
+          params.append('spot', String(spot).trim().toLowerCase());
+          params.append('shot', String(shotNumber));
+          params.append('name', String(playerName).trim());
 
           const response = await fetch(APPS_SCRIPT_URL, {
             method: 'POST',
             mode: 'cors',
-            body: formData
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: params.toString()
           });
 
           const data = await response.json();
@@ -2672,22 +2686,29 @@
           e.stopPropagation();
           e.stopImmediatePropagation(); // Stop all other handlers on this element
           
-          console.log('Remove button clicked!', {
-            target: e.target,
-            currentTarget: e.currentTarget,
-            playerName: profileContainer.dataset.profileName || profileData.name
-          });
+          // Get spot and shot from profileArea (most reliable source)
+          const profileAreaForDelete = profileContainer.closest('.shot-profile-area');
+          const spotForDelete = profileAreaForDelete ? String(profileAreaForDelete.dataset.spot || '').trim().toLowerCase() : spot;
+          const shotNumberForDelete = profileAreaForDelete ? parseInt(profileAreaForDelete.dataset.shot) || 0 : shotNumber;
           
           // Get the name from the dataset (in case it was loaded from assignments)
-          const playerName = profileContainer.dataset.profileName || profileData.name;
+          // Use the exact name as stored, which should match what's in the sheet
+          const playerName = String(profileContainer.dataset.profileName || profileData.name || '').trim();
           
-          console.log('Removing player:', { spot, shotNumber, playerName, saveToSheet });
+          console.log('Remove button clicked!', {
+            spot: spotForDelete,
+            shot: shotNumberForDelete,
+            playerName: playerName,
+            profileAreaSpot: profileAreaForDelete?.dataset.spot,
+            profileAreaShot: profileAreaForDelete?.dataset.shot
+          });
           
-          // Delete from sheet (optimistic: UI first, then sync)
-          if (saveToSheet && spot && shotNumber && playerName) {
-            console.log('Deleting assignment from UI:', { spot, shotNumber, playerName });
+          // Always try to delete from sheet if we have all required data
+          // (Don't check saveToSheet - profiles loaded from sheet should also be deletable)
+          if (spotForDelete && shotNumberForDelete && playerName) {
+            console.log('Deleting assignment from sheet:', { spot: spotForDelete, shot: shotNumberForDelete, name: playerName });
             // Delete from sheet in background (non-blocking)
-            deleteAssignmentFromSheet(spot, shotNumber, playerName).then(success => {
+            deleteAssignmentFromSheet(spotForDelete, shotNumberForDelete, playerName).then(success => {
               if (success) {
                 console.log('✅ Assignment deleted from sheet');
               } else {
@@ -2697,10 +2718,14 @@
               console.error('❌ Failed to delete assignment from sheet:', err);
             });
           } else {
-            console.warn('Not deleting from sheet - missing data:', { saveToSheet, spot, shotNumber, playerName });
+            console.warn('Not deleting from sheet - missing data:', { 
+              spot: spotForDelete, 
+              shot: shotNumberForDelete, 
+              playerName: playerName 
+            });
           }
           
-          // Remove from UI immediately
+          // Remove from UI immediately (optimistic update)
           if (profileContainer && profileContainer.parentNode) {
             profileContainer.remove();
             console.log('✓ Player removed from UI');
