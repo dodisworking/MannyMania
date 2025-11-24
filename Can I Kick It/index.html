@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>MLS Shots Mission Control</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <canvas id="starfield" aria-hidden="true"></canvas>
+
+    <div id="app">
+      <section id="loading-stage" aria-live="polite">
+        <div class="loader-ball" role="status" aria-label="Loading roster data">
+          <span class="emoji">⚽</span>
+        </div>
+        <p id="status-text">Initializing systems…</p>
+      </section>
+
+      <section id="launch-stage" hidden>
+        <button id="launch-ball" type="button" aria-label="Launch mission control">
+          ⚽
+        </button>
+        <p id="launch-message" aria-live="polite"></p>
+      </section>
+
+      <section id="experience" hidden>
+        <header id="experience-header">
+          <button
+            id="roster-ball"
+            type="button"
+            aria-expanded="false"
+            aria-controls="roster-overlay"
+          >
+            ⚽
+          </button>
+          <h1 id="experience-title">Select a Spot</h1>
+        </header>
+
+        <section id="spot-thumbnails" aria-label="Spots">
+          <article
+            class="spot-card"
+            data-spot="can-i-kick-it"
+            tabindex="0"
+            role="button"
+            aria-pressed="false"
+          >
+            <img src="Thumb.jpg" alt="Can I Kick It? thumbnail" />
+            <h2>Can I Kick It?</h2>
+          </article>
+
+          <article
+            class="spot-card"
+            data-spot="call"
+            tabindex="0"
+            role="button"
+            aria-pressed="false"
+          >
+            <img src="../Call/Thumb 2.png" alt="The Call thumbnail" />
+            <h2>The Call</h2>
+          </article>
+        </section>
+
+        <main id="shot-viewer" aria-live="polite">
+          <div class="placeholder">
+            <p>Select a spot to review its shot plan.</p>
+          </div>
+        </main>
+      </section>
+    </div>
+
+    <aside id="roster-overlay" hidden aria-hidden="true">
+      <div class="overlay-header">
+        <h2>Mission Roster</h2>
+        <button id="close-roster" type="button" aria-label="Close roster">
+          ✕
+        </button>
+      </div>
+      <nav class="roster-tabs" role="tablist">
+        <button
+          class="roster-tab active"
+          role="tab"
+          id="players-tab"
+          aria-controls="players-panel"
+          aria-selected="true"
+        >
+          Players
+        </button>
+        <button
+          class="roster-tab"
+          role="tab"
+          id="celebs-tab"
+          aria-controls="celebs-panel"
+          aria-selected="false"
+        >
+          Celeb
+        </button>
+      </nav>
+      <section
+        id="players-panel"
+        class="roster-panel active"
+        role="tabpanel"
+        aria-labelledby="players-tab"
+      >
+        <ul id="players-roster" class="roster-grid"></ul>
+      </section>
+      <section
+        id="celebs-panel"
+        class="roster-panel"
+        role="tabpanel"
+        aria-labelledby="celebs-tab"
+        hidden
+      >
+        <ul id="celebs-roster" class="roster-grid"></ul>
+      </section>
+    </aside>
+
+    <template id="shot-item-template">
+      <li class="shot-item" draggable="false">
+        <header>
+          <h3 class="shot-title"></h3>
+        </header>
+        <figure class="shot-visual">
+          <img class="shot-image" alt="" />
+          <figcaption>
+            <span class="assignments-label">Assignments</span>
+            <div class="assignment-dropzone"></div>
+          </figcaption>
+        </figure>
+      </li>
+    </template>
+
+    <template id="roster-card-template">
+      <li class="roster-card" draggable="true">
+        <div class="bubble">
+          <img alt="" />
+        </div>
+        <p class="roster-name"></p>
+        <p class="roster-meta"></p>
+      </li>
+    </template>
+
+    <script src="main.js" type="module"></script>
+  </body>
+</html>
+
